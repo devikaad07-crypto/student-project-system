@@ -1,0 +1,6 @@
+{
+  "name": "ProjectHub",
+  "description": "Academic Student Project Management System for student teams, faculty guides, and university administrators.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
