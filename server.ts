@@ -1,20 +1,49 @@
 import fs from 'fs';
+import http from 'http';
 import path from 'path';
-import express from 'express';
+import express, { type NextFunction, type Request, type Response } from 'express';
 import { env } from './server/src/config/env.ts';
 import { createApiApp } from './server/src/app.ts';
 
+function resolvePort(): number {
+  const portFlagIndex = process.argv.indexOf('--port');
+  if (portFlagIndex !== -1 && process.argv[portFlagIndex + 1]) {
+    const parsed = Number(process.argv[portFlagIndex + 1]);
+    if (!Number.isNaN(parsed) && parsed > 0) return parsed;
+  }
+  return env.PORT;
+}
+
 async function startServer() {
   const app = createApiApp();
+  const httpServer = http.createServer(app);
+  const port = resolvePort();
   const isProd = env.NODE_ENV === 'production';
 
   if (!isProd) {
-    const { createServer: createViteServer } = await import('vite');
-    const vite = await createViteServer({
-      server: { middlewareMode: true },
-      appType: 'spa',
+    const vitePromise = import('vite').then(({ createServer: createViteServer }) =>
+      createViteServer({
+        server: {
+          middlewareMode: true,
+          hmr: process.env.DISABLE_HMR === 'true' ? false : { server: httpServer },
+        },
+        appType: 'spa',
+      })
+    );
+
+    app.use(async (req: Request, res: Response, next: NextFunction) => {
+      try {
+        const vite = await vitePromise;
+        vite.middlewares(req, res, next);
+      } catch (err) {
+        next(err);
+      }
     });
-    app.use(vite.middlewares);
+
+    // Warm up Vite initialization immediately without blocking port binding
+    vitePromise.catch((err) => {
+      console.error('Vite dev middleware failed to initialize:', err);
+    });
   } else {
     const distDir = path.resolve(process.cwd(), 'dist');
     if (fs.existsSync(distDir)) {
@@ -29,8 +58,8 @@ async function startServer() {
     }
   }
 
-  app.listen(env.PORT, '0.0.0.0', () => {
-    console.log(`ProjectHub server listening on http://0.0.0.0:${env.PORT}`);
+  httpServer.listen(port, '0.0.0.0', () => {
+    console.log(`ProjectHub server listening on http://0.0.0.0:${port}`);
   });
 }
 
